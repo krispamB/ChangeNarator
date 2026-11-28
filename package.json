@@ -1,13 +1,15 @@
 {
   "name": "changenarrator",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "An AI-powered tool that watches code changes and automatically generates human-readable changelogs from GitHub PRs",
   "keywords": [
     "changelog",
     "github",
     "pull-request",
     "ai",
-    "watsonx",
+    "claude",
+    "anthropic",
+    "llm",
     "notion",
     "release-notes",
     "documentation",
