@@ -1,198 +1,210 @@
 # ChangeNarator
 
-[![npm version](https://badge.fury.io/js/changenarrator.svg)](https://www.npmjs.com/package/changenarrator)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org/)
+[![npm version](https://img.shields.io/npm/v/changenarrator.svg)](https://www.npmjs.com/package/changenarrator)
 
-ChangeNarator fetches a GitHub pull request, analyzes its changes with your chosen AI provider, writes changelogs for developers, product managers, and users, and publishes the result to Notion.
+ChangeNarator reads a GitHub pull request, analyzes the code changes with an AI provider you choose, writes changelogs for three audiences (developers, product managers, and end users), and publishes the result to a Notion page.
 
-## Supported AI providers
+## What it does
 
-| Provider ID | Access | Tested default | Authentication |
-| --- | --- | --- | --- |
-| `bob` | Bob CLI | CLI default | Existing Bob login |
-| `claude-code` | Claude Code CLI | `claude-sonnet-5` | Existing Claude Code login |
-| `codex` | OpenAI Codex CLI | `gpt-5.6-sol` | Existing Codex login |
-| `watsonx` | IBM WatsonX API | `ibm/granite-4-h-small` | `WATSONX_API_KEY` |
-| `anthropic` | Anthropic API | `claude-sonnet-5` | `ANTHROPIC_API_KEY` |
-| `openai` | OpenAI Responses API | `gpt-5.6-sol` | `OPENAI_API_KEY` |
-| `openrouter` | OpenRouter API | `openai/gpt-5.4-mini` | `OPENROUTER_API_KEY` |
+- Fetches PR metadata, commit messages, and file patches from the GitHub API
+- Checks out the PR head commit in a local clone of the repository
+- Runs structured change analysis and audience-specific changelog generation with one AI provider (two invocations per run)
+- Publishes a formatted Notion page under your configured parent page (skips creation if a page for the same repo and PR number already exists)
+- Prints a detailed summary in the terminal, including PR stats, analysis JSON, and the three changelog texts
+- Restores the Git branch you were on before checkout when the run finishes or fails
 
-CLI providers run read-only inside the checked-out repository and can inspect repository context. API providers receive PR metadata, commit messages, and bounded changed-file patches only. ChangeNarator does not upload unrelated repository files.
+## Install
 
-Local CLI provider support currently targets macOS. The selected provider performs both change analysis and changelog generation in two structured invocations.
-
-## Installation
+Requires [Node.js](https://nodejs.org/) **20 or newer**.
 
 ```bash
 npm install -g changenarrator
-changenarator init
 ```
 
-Requirements:
-
-- Node.js 20 or newer
-- A GitHub personal access token
-- A Notion integration token and parent page
-- Either a supported, authenticated local CLI or an API-provider key
-
-## Configuration
-
-Run the setup wizard:
+Or run without a global install:
 
 ```bash
-changenarator init
+npx changenarrator --help
 ```
 
-The wizard:
+You also need:
 
-- configures GitHub and Notion;
-- lets you enable multiple AI providers;
-- selects one default provider;
-- optionally saves provider-specific model choices;
-- never writes Anthropic, OpenAI, OpenRouter, or new WatsonX API keys to disk.
+- A GitHub personal access token (repo read access for the PR)
+- A Notion integration token and a parent page ID the integration can edit
+- A configured AI provider (see below)
 
-Provider API keys are read from the environment:
+## Quick start
+
+### 1. Configure
 
 ```bash
-export ANTHROPIC_API_KEY="..."
-export OPENAI_API_KEY="..."
-export OPENROUTER_API_KEY="..."
-export WATSONX_API_KEY="..."
-export WATSONX_PROJECT_ID="..."
-export WATSONX_URL="https://us-south.ml.cloud.ibm.com"
+changenarrator init
 ```
 
-Example `config.json`:
+The interactive wizard collects:
+
+- GitHub token, Notion token, Notion parent page ID
+- Local repos directory (default `~/repos`)
+- Which AI providers to enable
+- Default provider and optional saved model names per provider
+
+It writes **`config.json`** next to the installed package (for a global install, that is inside the npm global `changenarrator` directory, not your home directory). The wizard does **not** write API keys for Anthropic, OpenAI, OpenRouter, or WatsonX to disk—set those in the environment instead.
+
+If `config.json` is missing, the CLI can fall back to environment variables for GitHub, Notion, and paths (see [Environment variables](#environment-variables)).
+
+### 2. Analyze a PR
+
+```bash
+changenarrator facebook react 12345 ~/repos/react
+```
+
+`analyze` is optional—the first positional argument can be the repo owner:
+
+```bash
+changenarrator analyze facebook react 12345 ~/repos/react
+```
+
+Override provider or model for one run:
+
+```bash
+changenarrator analyze --provider anthropic --model claude-sonnet-5-5 \
+  facebook react 12345 ~/repos/react
+```
+
+Flags:
+
+| Flag | Description |
+| --- | --- |
+| `--provider <id>` | One of: `bob`, `claude-code`, `codex`, `anthropic`, `openai`, `openrouter`, `watsonx` |
+| `--model <model>` | Model ID for that provider (optional; otherwise the provider default or value from `config.json`) |
+
+Positional arguments (exactly four):
+
+`<owner> <repo> <pr_number> <local_repo_path>`
+
+Other commands: `init`, `help` / `--help`, `version` / `--version`.
+
+## AI providers
+
+**Default:** **`claude-code`** (Claude Code CLI). It is used whenever you don't pass `--provider` and `config.json` has no `ai.defaultProvider`, and the init wizard preselects it. For API-based runs without a local Claude login, **`anthropic`** with `ANTHROPIC_API_KEY` is the straightforward option.
+
+One provider handles both analysis and changelog generation. CLI providers run non-interactively inside the checked-out repository; API providers receive PR metadata, commit messages, and bounded file patches only (not arbitrary repo files).
+
+| Provider ID | Type | What you need | Default model | Context mode |
+| --- | --- | --- | --- | --- |
+| `claude-code` | CLI | `claude` on `PATH`, authenticated (`claude auth login`) | `claude-sonnet-5-5` | repository |
+| `anthropic` | API | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` | pr-patches |
+| `codex` | CLI | `codex` on `PATH`, authenticated (`codex login`) | `gpt-5.6-sol` | repository |
+| `openai` | API | `OPENAI_API_KEY` | `gpt-5.6-sol` | pr-patches |
+| `openrouter` | API | `OPENROUTER_API_KEY` | `openai/gpt-5.4-mini` | pr-patches |
+| `bob` | CLI | `bob` on `PATH`, existing Bob login | (none) | repository |
+| `watsonx` | API | `WATSONX_API_KEY`, plus project ID and region URL (`WATSONX_PROJECT_ID`, `WATSONX_URL`, or `ai.providers.watsonx` in config) | `ibm/granite-4-h-small` | pr-patches |
+
+For API providers, patches are capped at **40,000** characters per file and **200,000** characters total per prompt. CLI and HTTP calls use a **120 second** timeout unless noted (provider auth checks use 15 seconds).
+
+OpenRouter requests require models that support JSON schema parameters; upstream fallback is disabled for predictable behavior.
+
+### IBM Bob and watsonx
+
+Bob and watsonx are still supported as regular providers. Select them with `--provider bob` / `--provider watsonx`, or set one as `ai.defaultProvider`. Neither is used unless you choose it.
+
+## Example `config.json`
+
+Based on `config.example.json`, with `claude-code` as default and an Anthropic entry for API runs:
 
 ```json
 {
   "github": {
-    "token": "ghp_example"
+    "token": "ghp_your_github_token_here"
   },
   "notion": {
-    "token": "ntn_example",
-    "parentPageId": "page-id"
+    "token": "ntn_your_notion_token_here",
+    "parentPageId": "your_notion_page_id_here"
   },
   "localReposDir": "~/repos",
   "ai": {
     "defaultProvider": "claude-code",
     "providers": {
       "claude-code": {},
+      "anthropic": {
+        "model": "claude-sonnet-5-5"
+      },
+      "codex": {
+        "model": "gpt-5.6-sol"
+      },
       "openai": {
         "model": "gpt-5.6-sol"
       },
-      "openrouter": {
-        "model": "openai/gpt-5.4-mini"
+      "watsonx": {
+        "model": "ibm/granite-4-h-small",
+        "projectId": "your_watsonx_project_id_here",
+        "url": "https://us-south.ml.cloud.ibm.com"
       }
     }
   }
 }
 ```
 
-`config.json` is ignored by Git because it still contains the GitHub and Notion credentials.
+Keep `config.json` out of version control (it is listed in `.gitignore` in this repository).
 
-## Usage
+## Output
 
-Analyze a PR with the configured default:
+### Terminal
 
-```bash
-changenarator facebook react 12345 ~/repos/react
-```
+After a successful run, the CLI prints:
 
-The explicit form is equivalent:
+1. **PR context** — repository, title, short SHAs, file and commit counts  
+2. **Change analysis** — JSON matching the provider-neutral schema (provider name in the header)  
+3. **Generated changelog** — three sections: developers, product managers, end users  
+4. **Notion page** — page ID and URL (`https://notion.so/...`)
 
-```bash
-changenarator analyze facebook react 12345 ~/repos/react
-```
+### Notion page
 
-Override the provider for one run:
+Each new page is titled `[repo] PR #N — title` and includes:
 
-```bash
-changenarator analyze \
-  --provider openrouter \
-  facebook react 12345 ~/repos/react
-```
+- Cover callout with change types, date, repo, PR number  
+- Stats callout (files analyzed or skipped, affected modules, breaking changes)  
+- Optional breaking-change callout  
+- **Affected Modules** (bullet list)  
+- Collapsible sections: **For Developers**, **For Product & Stakeholders**, **For Users**  
+- **Technical Summary** paragraph  
 
-Override both provider and model:
+If a page for the same repo and PR already exists under the parent page, publishing is skipped and the existing page ID is reused.
 
-```bash
-changenarator analyze \
-  --provider anthropic \
-  --model claude-sonnet-5 \
-  facebook react 12345 ~/repos/react
-```
+## Environment variables
 
-Model overrides outside the tested defaults are passed through on a best-effort basis. The model must support the provider's structured JSON requirements.
+| Variable | Used for |
+| --- | --- |
+| `GITHUB_TOKEN` | GitHub API when not in `config.json` |
+| `NOTION_TOKEN` | Notion API when not in `config.json` |
+| `NOTION_PARENT_PAGE_ID` | Parent page when not in `config.json` |
+| `LOCAL_REPOS_DIR` | Default `~/repos` when using env-only config |
+| `ANTHROPIC_API_KEY` | `anthropic` provider |
+| `OPENAI_API_KEY` | `openai` provider |
+| `OPENROUTER_API_KEY` | `openrouter` provider |
+| `WATSONX_API_KEY` | `watsonx` provider (preferred over legacy `watsonx.apiKey` in config) |
+| `WATSONX_PROJECT_ID` | WatsonX project (or set in `ai.providers.watsonx.projectId`) |
+| `WATSONX_URL` | WatsonX region URL (default `https://us-south.ml.cloud.ibm.com`) |
 
-## Provider behavior
+`dotenv` is loaded at startup, so a `.env` file in the current working directory can supply these values.
 
-### Bob CLI
+## Troubleshooting
 
-Install and authenticate Bob, then select `bob`. ChangeNarator invokes Bob non-interactively in ask mode and validates its JSON result.
-
-### Claude Code CLI
-
-Install and authenticate Claude Code, then select `claude-code`. ChangeNarator uses print mode, safe mode, a read-only tool set, no session persistence, and a JSON schema.
-
-### Codex CLI
-
-Install and authenticate Codex, then select `codex`. ChangeNarator uses `codex exec` with an ephemeral session, read-only sandbox, output schema, and a temporary final-message file.
-
-### Anthropic, OpenAI, and OpenRouter
-
-Export the corresponding API-key environment variable. Requests use each provider's structured-output interface and are validated again locally before entering the pipeline.
-
-OpenRouter requests require models that accept the JSON-schema parameters and disable automatic upstream fallback for predictable execution.
-
-### WatsonX
-
-Export `WATSONX_API_KEY`. Set the project ID and region URL in `ai.providers.watsonx` or through `WATSONX_PROJECT_ID` and `WATSONX_URL`.
-
-## Existing configuration migration
-
-An existing configuration without an `ai` section keeps its original behavior:
-
-1. Bob performs change analysis.
-2. WatsonX generates the three audience changelogs.
-
-This is the **legacy pipeline**. Existing `watsonx.apiKey` values remain readable for compatibility, but ChangeNarator warns that `WATSONX_API_KEY` should be used instead.
-
-Run `changenarator init` when you are ready to choose a unified default provider.
-
-## Failure and privacy guarantees
-
-- ChangeNarator never automatically sends data to a different AI provider after a failure.
-- Missing executables, credentials, invalid output, and HTTP failures stop the run with a provider-specific error.
-- API patches are deterministically bounded to 40,000 characters per file and 200,000 characters per PR prompt.
-- AI commands and HTTP requests time out after two minutes.
-- Provider responses are validated against the provider-neutral analysis or changelog shape.
-- The original Git branch is restored after successful and failed pipeline runs.
-
-## Programmatic usage
-
-```ts
-import { runLocalPipeline } from 'changenarrator';
-
-const result = await runLocalPipeline(
-  'facebook',
-  'react',
-  12345,
-  '/repos/react',
-  {
-    provider: 'openai',
-    model: 'gpt-5.6-sol',
-  },
-);
-
-console.log(result.analysis);
-console.log(result.changelog);
-console.log(result.ai);
-```
-
-`PipelineResult.analysis` is the provider-neutral result. `PipelineResult.bobAnalysis` and the `BobAnalysisResult` type remain as deprecated aliases for v1 compatibility.
+| Problem | What to check |
+| --- | --- |
+| Configuration not found | Run `changenarrator init`, or set `GITHUB_TOKEN`, `NOTION_TOKEN`, and `NOTION_PARENT_PAGE_ID` |
+| Wrong provider used | With nothing configured, `claude-code` is used. Set `ai.defaultProvider` via `init`, or pass `--provider` |
+| CLI provider errors | Install the binary (`claude`, `codex`, or `bob`) and complete its login flow |
+| Missing API key | Export the env var for that provider before running |
+| Git checkout fails | Ensure `local_repo_path` is a valid git repo with `origin` fetchable; uncommitted local changes can cause `git checkout` to fail |
+| Wrong branch after a crash | On success and failure the tool attempts to check out the branch captured at the start; if restore fails, fix the repo manually |
+| Detached HEAD before run | If you were already detached, there is no branch name to restore |
+| Notion duplicate | An existing page for the same PR is detected via Notion search and not recreated |
+| Provider switched on failure | ChangeNarator does not fall back to another provider automatically |
 
 ## Development
+
+From a clone of [ChangeNarator](https://github.com/krispamB/ChangeNarator):
 
 ```bash
 bun install
@@ -201,8 +213,11 @@ bun test
 bun run build:cli
 ```
 
-The provider conformance tests mock external commands and HTTP interfaces. They do not require live credentials.
-
 ## License
 
-Apache-2.0
+[Apache-2.0](LICENSE)
+
+## Links
+
+- **Repository & contributing:** [github.com/krispamB/ChangeNarator](https://github.com/krispamB/ChangeNarator)
+- **Issues:** [github.com/krispamB/ChangeNarator/issues](https://github.com/krispamB/ChangeNarator/issues)
