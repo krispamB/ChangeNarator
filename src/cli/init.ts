@@ -11,11 +11,11 @@ import {
   type Config,
   type ProviderConfig,
 } from './config';
-import { PROVIDER_IDS, type ProviderId } from '../types';
+import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../types';
 
 const PROVIDER_LABELS: Record<ProviderId, string> = {
-  bob: 'Bob CLI',
-  watsonx: 'IBM WatsonX API',
+  bob: 'IBM Bob CLI',
+  watsonx: 'IBM watsonx.ai API',
   'claude-code': 'Claude Code CLI',
   codex: 'OpenAI Codex CLI',
   anthropic: 'Anthropic API',
@@ -89,7 +89,7 @@ export async function initCommand(): Promise<void> {
         value,
         label: PROVIDER_LABELS[value],
       })),
-      initialValues: ['claude-code'],
+      initialValues: [DEFAULT_PROVIDER_ID],
       required: true,
     }),
   );
@@ -97,6 +97,9 @@ export async function initCommand(): Promise<void> {
   const defaultProvider = cancelIfNeeded<ProviderId>(
     await p.select({
       message: 'Which provider should be the default?',
+      initialValue: configuredProviders.includes(DEFAULT_PROVIDER_ID)
+        ? DEFAULT_PROVIDER_ID
+        : configuredProviders[0],
       options: configuredProviders.map(value => ({
         value,
         label: PROVIDER_LABELS[value],
@@ -185,7 +188,7 @@ export async function initCommand(): Promise<void> {
     `  2. Run your first analysis:\n` +
     `     bun run start <owner> <repo> <pr_number> <local_repo_path>\n\n` +
     `  3. Override the provider when needed:\n` +
-    `     changenarator analyze --provider openrouter <owner> <repo> <pr_number> <path>`,
+    `     changenarrator analyze --provider openrouter <owner> <repo> <pr_number> <path>`,
     'Setup Complete! 🎉'
   );
 

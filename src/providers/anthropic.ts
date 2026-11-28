@@ -18,7 +18,7 @@ export function createAnthropicProvider(fetchImpl: typeof fetch): AIProvider {
   return createPromptProvider({
     id: 'anthropic',
     contextMode: 'pr-patches',
-    defaultModel: 'claude-sonnet-5',
+    defaultModel: 'claude-sonnet-5-5',
     invoke: async (prompt, schema, { model }) => {
       const apiKey = requireCredential('Anthropic', 'ANTHROPIC_API_KEY');
       const response = await requestJson(fetchImpl, 'Anthropic', 'https://api.anthropic.com/v1/messages', {

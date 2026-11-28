@@ -5,11 +5,10 @@
 
 import { PRFetcher } from './pr-fetcher';
 import { checkoutHeadSHA, getCurrentBranch, checkoutBranch } from './git-operations';
-import { runBobAnalysis } from './bob-analyzer';
-import { generateChangelog } from './watsonx';
 import { publishToNotion } from './notion';
 import { loadConfig } from './cli/config';
 import { createProvider, getConfiguredModel } from './providers/registry';
+import { DEFAULT_PROVIDER_ID } from './types';
 import type {
     AIExecutionMetadata,
     ChangeAnalysisResult,
@@ -95,69 +94,41 @@ export async function runLocalPipeline(
         let changelog: ChangelogAudiences;
         let ai: AIExecutionMetadata;
 
-        const useLegacyPipeline = !options.provider && !config.ai;
-        if (useLegacyPipeline) {
-            console.log('\n🤖 Step 3: Running legacy Bob analysis...');
-            analysis = await runBobAnalysis(prContext, localRepoPath);
-            console.log('✅ Bob analysis completed successfully');
+        const providerId = options.provider ?? config.ai?.defaultProvider ?? DEFAULT_PROVIDER_ID;
 
-            console.log('\n📝 Step 4: Generating changelog with legacy WatsonX...');
-            changelog = await generateChangelog(analysis, config);
-            console.log('✅ WatsonX changelog generated successfully');
+        const provider = createProvider(providerId, config);
+        const model = options.model ?? getConfiguredModel(config, providerId);
+        const executionOptions = model ? { model } : undefined;
 
-            ai = {
-                mode: 'legacy',
-                analysis: {
-                    provider: 'bob',
-                    model: null,
-                    contextMode: 'repository',
-                },
-                changelog: {
-                    provider: 'watsonx',
-                    model: 'ibm/granite-4-h-small',
-                    contextMode: 'pr-patches',
-                },
-            };
-        } else {
-            const providerId = options.provider ?? config.ai?.defaultProvider;
-            if (!providerId) {
-                throw new Error('No AI provider selected. Run "changenarator init" or use --provider.');
-            }
+        console.log(`\n🤖 Step 3: Analyzing changes with ${providerId}...`);
+        const analysisResult = await provider.analyze(
+            { prContext, localRepoPath },
+            executionOptions,
+        );
+        analysis = analysisResult.value;
+        console.log(`✅ ${providerId} analysis completed successfully`);
 
-            const provider = createProvider(providerId, config);
-            const model = options.model ?? getConfiguredModel(config, providerId);
-            const executionOptions = model ? { model } : undefined;
+        console.log(`\n📝 Step 4: Generating changelogs with ${providerId}...`);
+        const changelogResult = await provider.generateChangelogs(
+            analysis,
+            executionOptions,
+        );
+        changelog = changelogResult.value;
+        console.log(`✅ ${providerId} changelogs generated successfully`);
 
-            console.log(`\n🤖 Step 3: Analyzing changes with ${providerId}...`);
-            const analysisResult = await provider.analyze(
-                { prContext, localRepoPath },
-                executionOptions,
-            );
-            analysis = analysisResult.value;
-            console.log(`✅ ${providerId} analysis completed successfully`);
-
-            console.log(`\n📝 Step 4: Generating changelogs with ${providerId}...`);
-            const changelogResult = await provider.generateChangelogs(
-                analysis,
-                executionOptions,
-            );
-            changelog = changelogResult.value;
-            console.log(`✅ ${providerId} changelogs generated successfully`);
-
-            ai = {
-                mode: 'unified',
-                analysis: {
-                    provider: providerId,
-                    model: analysisResult.model,
-                    contextMode: provider.contextMode,
-                },
-                changelog: {
-                    provider: providerId,
-                    model: changelogResult.model,
-                    contextMode: provider.contextMode,
-                },
-            };
-        }
+        ai = {
+            mode: 'unified',
+            analysis: {
+                provider: providerId,
+                model: analysisResult.model,
+                contextMode: provider.contextMode,
+            },
+            changelog: {
+                provider: providerId,
+                model: changelogResult.model,
+                contextMode: provider.contextMode,
+            },
+        };
 
         // Step 5: Publish to Notion
         console.log('\n📄 Step 5: Publishing to Notion...');

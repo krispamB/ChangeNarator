@@ -92,7 +92,7 @@ export async function loadConfig(): Promise<Config> {
       return config;
     } catch (error) {
       console.error('Error reading config.json:', error);
-      throw new Error('Failed to parse config.json. Please run "changenarator init" to recreate it.');
+      throw new Error('Failed to parse config.json. Please run "changenarrator init" to recreate it.');
     }
   }
 
@@ -109,7 +109,7 @@ export async function loadConfig(): Promise<Config> {
   // credentials when it runs, so `--provider anthropic` works without WatsonX.
   if (!githubToken || !notionToken || !notionPageId) {
     throw new Error(
-      'Configuration not found. Please run "changenarator init" to set up your configuration, ' +
+      'Configuration not found. Please run "changenarrator init" to set up your configuration, ' +
       'or set GITHUB_TOKEN, NOTION_TOKEN, and NOTION_PARENT_PAGE_ID in a .env file.'
     );
   }
@@ -183,22 +183,6 @@ export function validateConfig(config: Partial<Config>): string[] {
       const url = watsonSettings?.url || config.watsonx?.url || process.env.WATSONX_URL;
       if (!projectId) errors.push('WatsonX project ID is required');
       if (!url) errors.push('WatsonX URL is required');
-    }
-  } else {
-    // Same precedence as the legacy generator in src/watsonx.ts: env first, then config.json.
-    const apiKey = process.env.WATSONX_API_KEY || config.watsonx?.apiKey;
-    const projectId = process.env.WATSONX_PROJECT_ID || config.watsonx?.projectId;
-    const url = process.env.WATSONX_URL || config.watsonx?.url;
-    if (!apiKey) {
-      errors.push('WatsonX API key is required for the legacy pipeline (set WATSONX_API_KEY)');
-    }
-    if (!projectId) {
-      errors.push('WatsonX project ID is required for the legacy pipeline');
-    }
-    if (!url) {
-      errors.push('WatsonX URL is required for the legacy pipeline');
-    } else if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      errors.push('WatsonX URL must start with http:// or https://');
     }
   }
 

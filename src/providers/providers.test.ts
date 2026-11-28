@@ -183,7 +183,7 @@ describe('API providers', () => {
 
     await provider.analyze({ prContext, localRepoPath: '/tmp/repo' });
     expect(body.output_config.format.type).toBe('json_schema');
-    expect(body.model).toBe('claude-sonnet-5');
+    expect(body.model).toBe('claude-sonnet-5-5');
   });
 
   test('OpenRouter requires schema support and disables upstream fallback', async () => {

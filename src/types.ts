@@ -25,16 +25,19 @@ export interface PRContext {
 }
 
 export const PROVIDER_IDS = [
-  'bob',
-  'watsonx',
   'claude-code',
-  'codex',
   'anthropic',
+  'codex',
   'openai',
   'openrouter',
+  'bob',
+  'watsonx',
 ] as const;
 
 export type ProviderId = typeof PROVIDER_IDS[number];
+
+/** Provider used when neither --provider nor config.ai.defaultProvider is set. */
+export const DEFAULT_PROVIDER_ID: ProviderId = 'claude-code';
 
 export type ProviderContextMode = 'repository' | 'pr-patches';
 

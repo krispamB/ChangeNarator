@@ -136,8 +136,8 @@ function showHelp() {
 🚀 ChangeNarator CLI
 
 USAGE:
-  changenarator [analyze] [--provider <provider>] [--model <model>] <owner> <repo> <pr_number> <local_repo_path>
-  changenarator <command> [options]
+  changenarrator [analyze] [--provider <provider>] [--model <model>] <owner> <repo> <pr_number> <local_repo_path>
+  changenarrator <command> [options]
 
 COMMANDS:
   analyze           Analyze a GitHub PR and generate changelog (default command)
@@ -147,19 +147,22 @@ COMMANDS:
 
 EXAMPLES:
   # Set up configuration (first time)
-  changenarator init
+  changenarrator init
+
+  # With no provider configured, ChangeNarrator uses claude-code (Claude Code CLI).
+  # Other providers: anthropic, codex, openai, openrouter, bob, watsonx.
 
   # Analyze a PR (default command - no 'analyze' keyword needed)
-  changenarator facebook react 12345 ~/repos/react
+  changenarrator facebook react 12345 ~/repos/react
 
   # Analyze a PR (explicit command)
-  changenarator analyze facebook react 12345 ~/repos/react
+  changenarrator analyze facebook react 12345 ~/repos/react
 
   # Override the configured provider and model
-  changenarator analyze --provider anthropic --model claude-sonnet-5 facebook react 12345 ~/repos/react
+  changenarrator analyze --provider anthropic --model claude-sonnet-5-5 facebook react 12345 ~/repos/react
 
   # Get help
-  changenarator help
+  changenarrator help
 
 For more information, visit: https://github.com/krispamB/ChangeNarator
   `);

@@ -11,6 +11,7 @@
     "defaultProvider": "claude-code",
     "providers": {
       "claude-code": {},
+      "anthropic": {},
       "codex": {
         "model": "gpt-5.6-sol"
       },

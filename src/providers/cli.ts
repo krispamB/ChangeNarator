@@ -51,7 +51,7 @@ export function createClaudeCodeProvider(executeCommand: CommandExecutor): AIPro
   return createPromptProvider({
     id: 'claude-code',
     contextMode: 'repository',
-    defaultModel: 'claude-sonnet-5',
+    defaultModel: 'claude-sonnet-5-5',
     invoke: async (prompt, schema, { cwd, model }) => {
       await ensureAuthenticated(cwd);
       const args = [

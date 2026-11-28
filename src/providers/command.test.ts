@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 // Run the real executor in a separate Node process:
-// - src/bob-analyzer.test.ts replaces `child_process` with mock.module, and Bun
+// - Other tests may replace `child_process` with mock.module, and Bun
 //   module mocks apply to the whole test process.
 // - The published CLI runs on Node, and only Node turns an unhandled stdin
 //   EPIPE into a crash; Bun swallows it, so a Bun-only test would not catch it.
