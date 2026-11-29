@@ -1,22 +1,16 @@
 # Releasing ChangeNarrator
 
-This document explains how `changenarrator` gets from `main` to npm: how it works today, and the automated pipeline we plan to adopt.
+This document explains how to publish `changenarrator` from `main` to npm and how we plan to automate future release PRs.
 
-> **Status:** the automated pipeline below is a **plan**. None of the workflow files exist yet. Until they do, release by hand with the [manual process](#manual-release-current-process).
+## Publish a merged release with GitHub Actions
 
-## Today
+The **Publish to npm** workflow lets a maintainer publish the version already on `main`. It checks the requested version against `package.json`, runs type checking and tests, and builds the CLI during `npm publish`.
 
-Nothing is automatic. The repo has no `.github/workflows`, so merging to `main` does not publish anything and does not run tests. Every release so far was run by hand from a laptop.
+1. After `.github/workflows/release.yml` lands on `main`, open the `changenarrator` package settings on npmjs.com. Add a GitHub Actions trusted publisher for owner `krispamB`, repository `ChangeNarator`, and workflow filename `release.yml`. Leave the environment blank and enable direct publishing if npm shows an **Allowed actions** setting.
+2. In GitHub, open **Actions → Publish to npm → Run workflow**. Select `main` and enter the version to publish. Use `2.0.0` for the release from PR #11.
+3. After the run succeeds, run `npm view changenarrator version` to check that npm serves the release.
 
-The manual process has already drifted:
-
-| Where | Version |
-| --- | --- |
-| npm (`npm view changenarrator version`) | `1.0.11` |
-| `package.json` on `main` | `1.0.10` |
-| Newest tag on GitHub | `v1.0.9` |
-
-The `v1.0.10` and `v1.0.11` tags exist only on one machine and were never pushed. Nothing checks that tests pass before a publish.
+The sections below describe the planned release-please setup. The [local publishing process](#manual-release-current-process) is available as a fallback.
 
 ## Target pipeline
 
@@ -64,7 +58,7 @@ While the version is below `2.0.0` the rules above apply as written. To force a 
 
 ## Files to add
 
-These files make up the pipeline. They will be added in a follow-up PR.
+These are the planned CI and release-please changes. The release workflow shown here describes the future push trigger.
 
 ### `.github/workflows/ci.yml`
 
@@ -154,54 +148,39 @@ Trusted Publishing needs npm CLI 11.5.1 or newer and Node 22.14 or newer. The No
 
 ### `.release-please-manifest.json`
 
-Seeded with the version currently on npm, so the first automated release goes up from there:
+Seed this with the latest published version when enabling release-please. For example, after publishing `2.0.0`:
 
 ```json
-{ ".": "1.0.11" }
+{ ".": "2.0.0" }
 ```
 
 ## One-time setup
 
 ### Done in the follow-up PR (agent or maintainer)
 
-- [ ] Add the four files above.
-- [ ] Set `"version": "1.0.11"` in `package.json` so it matches npm.
-- [ ] Push the missing tags so release-please can find the last release:
-      `git push origin v1.0.10 v1.0.11`
+- [ ] Add CI and the release-please configuration, and extend `release.yml` with the push trigger.
+- [ ] Seed the manifest and make the latest published release available to release-please as its starting point.
 - [ ] Change `"author"` in `package.json` from `"Bob"` to the maintainer.
 
 ### Done by the maintainer in a browser
 
 Only the package owner can do these steps.
 
-1. **npmjs.com**: open the `changenarrator` package, go to **Settings → Trusted Publisher → GitHub Actions**, and enter:
-   - Organization or user: `krispamB`
-   - Repository: `ChangeNarator`
-   - Workflow filename: `release.yml`
-   - Environment: leave empty
+1. Set up the npm trusted publisher as described above.
 2. **GitHub repo settings**: go to **Settings → Actions → General → Workflow permissions** and turn on **Allow GitHub Actions to create and approve pull requests**. Without it, release-please can't open the Release PR.
 3. **GitHub repo settings** (recommended): under **Settings → General → Pull Requests**, allow squash merging only and set the default commit message to **Pull request title**, so the Conventional Commit title is what lands on `main`.
 4. **Branch protection** (recommended): require the `CI / check` status to pass before merging to `main`.
 5. Once a Trusted Publishing release has worked, go to the package's **Settings → Publishing access** on npmjs.com and choose **Require two-factor authentication and disallow tokens**, so a leaked token can't publish.
 
-## First automated release
-
-The open PR that makes Claude Code the default provider changes the behavior for anyone relying on the old Bob + WatsonX fallback. It should ship as the first release through this pipeline:
-
-- Squash-merge it with a breaking-change title, for example `feat!: make Claude Code the default AI provider`. release-please then proposes `2.0.0`.
-- If that's too big a jump, use `feat: ...` for `1.1.0` and call out the breaking change in the Release PR's changelog before merging it.
-
 ## Manual release (current process)
 
-Use this until the pipeline is live, or as a fallback if Actions is down.
+Use this fallback if Actions is unavailable. Merge the release PR with the target version before publishing locally.
 
 ```bash
-git checkout main && git pull
-bun install
-bun run typecheck && bun test       # don't skip: nothing else runs them
-npm version patch                   # or minor / major; commits and tags vX.Y.Z
-git push --follow-tags              # pushes the commit AND the tag
-npm publish                         # prepublishOnly runs build:cli
+git switch main && git pull --ff-only
+bun install --frozen-lockfile
+bun run typecheck && bun test
+npm publish
 ```
 
 Check the result with `npm view changenarrator version` and `npx changenarrator --help`. The CLI command is `changenarrator`, with two r's.
@@ -210,7 +189,7 @@ Check the result with `npm view changenarrator version` and `npx changenarrator 
 
 **The Release PR never appears.** Check that the Actions permission from setup step 2 is on, and that at least one `feat:` or `fix:` commit landed on `main` since the last tag. `docs:` and `chore:` commits don't trigger a release.
 
-**release-please proposes the wrong version.** It counts from the newest tag it can find. Make sure `v1.0.11` is pushed and `.release-please-manifest.json` matches npm.
+**release-please proposes the wrong version.** Make sure release-please can find the last published release and `.release-please-manifest.json` matches npm.
 
 **`npm publish` fails with 404 or `ENEEDAUTH` in CI.** Trusted Publishing isn't set up, or the workflow filename on npmjs.com doesn't exactly match `release.yml`. Also check that the job has `id-token: write`.
 
