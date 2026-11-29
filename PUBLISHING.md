@@ -1,221 +1,219 @@
-# Publishing Guide for ChangeNarator
+# Releasing ChangeNarrator
 
-This document contains the complete checklist and instructions for publishing ChangeNarator to npm.
+This document explains how `changenarrator` gets from `main` to npm: how it works today, and the automated pipeline we plan to adopt.
 
-## ✅ Pre-Publish Checklist (COMPLETED)
+> **Status:** the automated pipeline below is a **plan**. None of the workflow files exist yet. Until they do, release by hand with the [manual process](#manual-release-current-process).
 
-All preparation steps have been completed:
+## Today
 
-- [x] Removed "private": true from package.json
-- [x] Added comprehensive package metadata (description, keywords, author, license, repository, homepage, bugs)
-- [x] Verified package name "changenarrator" is available on npm
-- [x] Configured "files" field to include only necessary files (dist/, README.md, LICENSE)
-- [x] Set version to 1.0.0 for initial release
-- [x] Apache 2.0 LICENSE file present
-- [x] Updated README.md with npm installation instructions and badges
-- [x] All 51 tests passing
-- [x] TypeScript type checking passes
-- [x] Project built successfully (dist/ directory)
-- [x] CLI tested and working (node dist/cli/index.js --help)
-- [x] Package size verified: 71.1 kB (tarball), 341.2 kB (unpacked)
-- [x] No hardcoded secrets in codebase
-- [x] Dependencies reviewed (all well-known packages)
-- [x] Dry-run successful (npm publish --dry-run)
+Nothing is automatic. The repo has no `.github/workflows`, so merging to `main` does not publish anything and does not run tests. Every release so far was run by hand from a laptop.
 
-## 📦 Package Details
+The manual process has already drifted:
 
-- **Name**: changenarrator
-- **Version**: 1.0.0
-- **License**: Apache-2.0
-- **Size**: 71.1 kB (tarball), 341.2 kB (unpacked)
-- **Files**: 5 (LICENSE, README.md, dist/cli/index.js, dist/index.js, package.json)
-- **CLI Command**: changenarator
-- **Node Version**: >= 20
+| Where | Version |
+| --- | --- |
+| npm (`npm view changenarrator version`) | `1.0.11` |
+| `package.json` on `main` | `1.0.10` |
+| Newest tag on GitHub | `v1.0.9` |
 
-## 🚀 Publishing Steps
+The `v1.0.10` and `v1.0.11` tags exist only on one machine and were never pushed. Nothing checks that tests pass before a publish.
 
-### 1. Update Repository URL (REQUIRED)
+## Target pipeline
 
-Before publishing, update the placeholder repository URL in `package.json`:
+We will use the setup most npm packages use:
+
+1. **CI on every PR**: typecheck, test and build. A red check blocks the merge.
+2. **[release-please](https://github.com/googleapis/release-please)** decides the next version from the commit messages merged since the last release. It keeps one open "Release PR" with the version bump and a generated `CHANGELOG.md`.
+3. **npm [Trusted Publishing](https://docs.npmjs.com/trusted-publishers) (OIDC)** publishes from GitHub Actions. No `NPM_TOKEN` secret is stored anywhere, and every release gets a provenance badge on the npm page.
+
+We are not publishing on every merge. A README fix or a refactor should not ship `1.0.12`. Merges pile up in the Release PR, and a release happens when someone merges that PR.
+
+### How a release will work
+
+```text
+feature PR ──► CI (typecheck, test, build) ──► squash-merge to main
+                                                      │
+                                                      ▼
+                               release-please updates the Release PR
+                               "chore(main): release 1.2.0"
+                               (version bump + CHANGELOG.md entry)
+                                                      │
+                                     you merge it when you want to ship
+                                                      ▼
+                     tag v1.2.0 ─► GitHub Release ─► npm publish --provenance
+```
+
+Day to day:
+
+- Merge feature PRs as usual. Their titles must follow [Conventional Commits](#commit-message-rules).
+- When you want to ship, review and merge the open release PR. Its title looks like `chore(main): release X.Y.Z`.
+- Everything after that runs on its own: `package.json` bump, tag, changelog, GitHub Release and npm publish.
+
+### Commit message rules
+
+release-please reads commit messages on `main`. We squash-merge, so the **PR title** becomes the commit message and is the one that has to follow the format.
+
+| PR title | Version bump | Example |
+| --- | --- | --- |
+| `fix: ...` | patch: 1.1.0 → 1.1.1 | `fix: handle empty PR body` |
+| `feat: ...` | minor: 1.1.0 → 1.2.0 | `feat: add Linear publisher` |
+| `feat!: ...` or a `BREAKING CHANGE:` footer | major: 1.1.0 → 2.0.0 | `feat!: make Claude Code the default provider` |
+| `docs:`, `chore:`, `refactor:`, `test:`, `ci:` | none, nothing is released | `docs: describe release process` |
+
+While the version is below `2.0.0` the rules above apply as written. To force a specific version, add `Release-As: 2.0.0` to the body of a commit on `main`.
+
+## Files to add
+
+These files make up the pipeline. They will be added in a follow-up PR.
+
+### `.github/workflows/ci.yml`
+
+Runs on pull requests and on pushes to `main`.
+
+```yaml
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run build:cli
+```
+
+### `.github/workflows/release.yml`
+
+Runs on pushes to `main`. The first job keeps the Release PR up to date. The second job runs only when a Release PR was just merged, and publishes.
+
+```yaml
+name: Release
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write       # tags, GitHub Releases, CHANGELOG commits
+  pull-requests: write  # open and update the Release PR
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # required for npm Trusted Publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: npm publish --provenance --access public   # prepublishOnly runs build:cli
+```
+
+Trusted Publishing needs npm CLI 11.5.1 or newer and Node 22.14 or newer. The Node 24 runner covers both.
+
+### `release-please-config.json`
 
 ```json
-"repository": {
-  "type": "git",
-  "url": "git+https://github.com/YOUR_USERNAME/ChangeNarator.git"
-},
-"homepage": "https://github.com/YOUR_USERNAME/ChangeNarator#readme",
-"bugs": {
-  "url": "https://github.com/YOUR_USERNAME/ChangeNarator/issues"
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "changenarrator",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
 }
 ```
 
-Replace `YOUR_USERNAME` with your actual GitHub username.
+### `.release-please-manifest.json`
 
-### 2. Login to npm
+Seeded with the version currently on npm, so the first automated release goes up from there:
 
-```bash
-npm login
+```json
+{ ".": "1.0.11" }
 ```
 
-You'll be prompted for:
-- Username
-- Password
-- Email
-- One-time password (if 2FA is enabled)
+## One-time setup
 
-### 3. Final Build
+### Done in the follow-up PR (agent or maintainer)
 
-Ensure the latest build is ready:
+- [ ] Add the four files above.
+- [ ] Set `"version": "1.0.11"` in `package.json` so it matches npm.
+- [ ] Push the missing tags so release-please can find the last release:
+      `git push origin v1.0.10 v1.0.11`
+- [ ] Change `"author"` in `package.json` from `"Bob"` to the maintainer.
 
-```bash
-bun run build && bun run build:cli
-```
+### Done by the maintainer in a browser
 
-### 4. Publish to npm
+Only the package owner can do these steps.
 
-```bash
-npm publish
-```
+1. **npmjs.com**: open the `changenarrator` package, go to **Settings → Trusted Publisher → GitHub Actions**, and enter:
+   - Organization or user: `krispamB`
+   - Repository: `ChangeNarator`
+   - Workflow filename: `release.yml`
+   - Environment: leave empty
+2. **GitHub repo settings**: go to **Settings → Actions → General → Workflow permissions** and turn on **Allow GitHub Actions to create and approve pull requests**. Without it, release-please can't open the Release PR.
+3. **GitHub repo settings** (recommended): under **Settings → General → Pull Requests**, allow squash merging only and set the default commit message to **Pull request title**, so the Conventional Commit title is what lands on `main`.
+4. **Branch protection** (recommended): require the `CI / check` status to pass before merging to `main`.
+5. Once a Trusted Publishing release has worked, go to the package's **Settings → Publishing access** on npmjs.com and choose **Require two-factor authentication and disallow tokens**, so a leaked token can't publish.
 
-This will:
-- Create a tarball
-- Upload to npm registry
-- Make the package publicly available
+## First automated release
 
-### 5. Verify Publication
+The open PR that makes Claude Code the default provider changes the behavior for anyone relying on the old Bob + WatsonX fallback. It should ship as the first release through this pipeline:
 
-Check the package on npm:
+- Squash-merge it with a breaking-change title, for example `feat!: make Claude Code the default AI provider`. release-please then proposes `2.0.0`.
+- If that's too big a jump, use `feat: ...` for `1.1.0` and call out the breaking change in the Release PR's changelog before merging it.
 
-```bash
-npm view changenarrator
-```
+## Manual release (current process)
 
-Or visit: https://www.npmjs.com/package/changenarrator
-
-### 6. Test Installation
-
-Test the global installation:
+Use this until the pipeline is live, or as a fallback if Actions is down.
 
 ```bash
-npm install -g changenarrator
-changenarator --help
+git checkout main && git pull
+bun install
+bun run typecheck && bun test       # don't skip: nothing else runs them
+npm version patch                   # or minor / major; commits and tags vX.Y.Z
+git push --follow-tags              # pushes the commit AND the tag
+npm publish                         # prepublishOnly runs build:cli
 ```
 
-### 7. Create Git Tag
+Check the result with `npm view changenarrator version` and `npx changenarrator --help`. The CLI command is `changenarrator`, with two r's.
 
-Tag the release in git:
+## Troubleshooting
 
-```bash
-git tag -a v1.0.0 -m "Release version 1.0.0"
-git push origin v1.0.0
-```
+**The Release PR never appears.** Check that the Actions permission from setup step 2 is on, and that at least one `feat:` or `fix:` commit landed on `main` since the last tag. `docs:` and `chore:` commits don't trigger a release.
 
-### 8. Create GitHub Release
+**release-please proposes the wrong version.** It counts from the newest tag it can find. Make sure `v1.0.11` is pushed and `.release-please-manifest.json` matches npm.
 
-1. Go to your repository on GitHub
-2. Click "Releases" → "Create a new release"
-3. Select tag: v1.0.0
-4. Title: "v1.0.0 - Initial Release"
-5. Description:
-   ```markdown
-   ## 🎉 Initial Release
-   
-   ChangeNarator is now available on npm!
-   
-   ### Installation
-   ```bash
-   npm install -g changenarrator
-   ```
-   
-   ### Features
-   - 🔍 Fetch PR metadata from GitHub
-   - 🤖 AI-powered changelog generation using IBM WatsonX
-   - 📝 Publish changelogs to Notion
-   - 🎯 Generate changelogs for 3 audiences (developers, PMs, users)
-   - ⚙️ Interactive CLI setup wizard
-   
-   ### What's Included
-   - Complete CLI tool
-   - Comprehensive documentation
-   - 51 passing tests
-   - TypeScript support
-   
-   For full documentation, see the [README](https://github.com/YOUR_USERNAME/ChangeNarator#readme)
-   ```
+**`npm publish` fails with 404 or `ENEEDAUTH` in CI.** Trusted Publishing isn't set up, or the workflow filename on npmjs.com doesn't exactly match `release.yml`. Also check that the job has `id-token: write`.
 
-## 📝 Post-Publish Checklist
+**`npm publish` fails with "cannot publish over the previously published version".** The version in `package.json` already exists on npm. Fix the manifest and `package.json`, then let release-please cut the next version.
 
-After publishing:
-
-- [ ] Verify package appears on npmjs.com
-- [ ] Test `npm install -g changenarrator`
-- [ ] Test `npx changenarrator init`
-- [ ] Update any documentation with actual npm links
-- [ ] Announce on social media (optional)
-- [ ] Add npm version badge to README (will auto-update)
-
-## 🔄 Future Updates
-
-For subsequent releases:
-
-1. Update version in package.json (follow semver):
-   - Patch: 1.0.1 (bug fixes)
-   - Minor: 1.1.0 (new features, backward compatible)
-   - Major: 2.0.0 (breaking changes)
-
-2. Update CHANGELOG.md with changes
-
-3. Build and test:
-   ```bash
-   bun test
-   bun run typecheck
-   bun run build && bun run build:cli
-   ```
-
-4. Publish:
-   ```bash
-   npm publish
-   git tag -a vX.Y.Z -m "Release version X.Y.Z"
-   git push origin vX.Y.Z
-   ```
-
-## 🛠️ Troubleshooting
-
-### "You do not have permission to publish"
-- Ensure you're logged in: `npm whoami`
-- Check package name isn't taken: `npm view changenarrator`
-
-### "Package name too similar to existing package"
-- Choose a different name in package.json
-
-### "Version already exists"
-- Increment version number in package.json
-
-### Build errors
-- Run `bun install` to ensure dependencies are up to date
-- Check Node.js version: `node --version` (should be >= 20)
-
-## 📊 Package Statistics
-
-After publishing, monitor:
-- Downloads: https://npm-stat.com/charts.html?package=changenarrator
-- Bundle size: https://bundlephobia.com/package/changenarrator
-- Dependencies: https://david-dm.org/YOUR_USERNAME/ChangeNarator
-
-## 🔐 Security
-
-- Never commit npm credentials
-- Enable 2FA on npm account
-- Use `npm audit` regularly (when using npm)
-- Keep dependencies updated
-
-## 📞 Support
-
-If you encounter issues:
-1. Check this guide
-2. Review npm documentation: https://docs.npmjs.com/
-3. Open an issue on GitHub
-
----
-
-**Ready to publish?** Follow the steps above in order. Good luck! 🚀
+**A bad version got published.** Run `npm deprecate changenarrator@X.Y.Z "reason"`, then ship a fix release. Unpublishing is only allowed within 72 hours and breaks anyone who installed that version.
